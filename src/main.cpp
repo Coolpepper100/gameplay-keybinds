@@ -328,13 +328,6 @@ class $modify(KeybindUILayer, UILayer) {
         UILayer::keyDown(key, timestamp);
     }
 
-    void keyUp(cocos2d::enumKeyCodes key, double timestamp) {
-        if (shouldSuppressVanilla() && getActivePlayLayer()) {
-            return;
-        }
-        UILayer::keyUp(key, timestamp);
-    }
-
     void keyBackClicked() {
         if (shouldSuppressVanilla() && getActivePlayLayer() && hasCustomPauseBind()) {
             return;
