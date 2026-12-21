@@ -1,5 +1,4 @@
 #include <Geode/Geode.hpp>
-#include <Geode/loader/GameEvent.hpp>
 #include <Geode/loader/SettingV3.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -27,10 +26,10 @@ bool hasCustomPauseBind() {
     return !binds.empty();
 }
 
-bool hasModalOverlay(CCScene* scene, CCNode* ignoreNode = nullptr) {
+bool hasVisibleModalOverlay(CCScene* scene, CCNode* ignoreNode = nullptr) {
     if (!scene) return true;
     for (auto* child : CCArrayExt<CCNode*>(scene->getChildren())) {
-        if (!child || child == ignoreNode) continue;
+        if (!child || child == ignoreNode || !child->isVisible()) continue;
         if (typeinfo_cast<FLAlertLayer*>(child)) {
             return true;
         }
@@ -38,35 +37,16 @@ bool hasModalOverlay(CCScene* scene, CCNode* ignoreNode = nullptr) {
     return false;
 }
 
-PlayLayer* getActivePlayLayer() {
-    auto* pl = PlayLayer::get();
+bool isTopSceneFor(CCNode* node) {
     auto* scene = CCScene::get();
-    if (!pl || !scene || pl->getParent() != scene) {
-        return nullptr;
-    }
-    return pl;
-}
-
-PauseLayer* getActivePauseLayer() {
-    auto* pl = getActivePlayLayer();
-    if (!pl || !pl->m_isPaused) {
-        return nullptr;
-    }
-    auto* scene = CCScene::get();
-    auto* pauseLayer = scene->getChildByType<PauseLayer>(0);
-    if (!pauseLayer) {
-        return nullptr;
-    }
-    if (hasModalOverlay(scene, pauseLayer)) {
-        return nullptr;
-    }
-    return pauseLayer;
+    return node && scene && node->getParent() == scene;
 }
 
 bool canProcessGameplayInput(PlayLayer* pl) {
-    if (!pl) return false;
+    if (!isModEnabled() || !pl) return false;
+    if (!isTopSceneFor(pl)) return false;
     if (pl->m_isPaused || pl->m_hasCompletedLevel) return false;
-    return !hasModalOverlay(CCScene::get());
+    return !hasVisibleModalOverlay(CCScene::get());
 }
 
 struct ButtonSlot {
@@ -95,49 +75,38 @@ struct HeldInputTracker {
         }
     }
 
-    ListenerResult handlePlayerKeybind(
+    void handlePlayerKeybind(
+        PlayLayer* pl,
         PlayerButton button,
         bool isPlayer1,
         Keybind const& keybind,
         bool down,
         bool repeat
     ) {
-        if (!isModEnabled()) {
-            return ListenerResult::Propagate;
-        }
+        if (!isModEnabled() || !pl) return;
 
-        auto* pl = getActivePlayLayer();
-
-        // Always process releases so keys can never get stuck if focus or pause state changes.
+        // Always process key releases so held keys can never get stuck.
         if (!down) {
-            bool releasedAny = false;
             for (auto& slot : slots) {
                 if (slot.button != button) continue;
                 auto it = std::find(slot.heldKeys.begin(), slot.heldKeys.end(), keybind);
                 if (it != slot.heldKeys.end()) {
                     slot.heldKeys.erase(it);
-                    releasedAny = true;
-                    if (slot.heldKeys.empty() && pl && !pl->m_isPaused) {
+                    if (slot.heldKeys.empty() && !pl->m_isPaused && isTopSceneFor(pl)) {
                         pl->handleButton(false, static_cast<int>(slot.button), slot.isPlayer1);
                     }
                 }
             }
-            return releasedAny ? ListenerResult::Stop : ListenerResult::Propagate;
+            return;
         }
 
-        if (!canProcessGameplayInput(pl)) {
-            return ListenerResult::Propagate;
-        }
-
-        if (repeat) {
-            return ListenerResult::Stop;
-        }
+        if (repeat || !canProcessGameplayInput(pl)) return;
 
         bool isTwoPlayer = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
         bool effectiveIsPlayer1 = isPlayer1;
         if (!isPlayer1 && !isTwoPlayer) {
             if (!Mod::get()->getSettingValue<bool>("p2-controls-p1-in-1p")) {
-                return ListenerResult::Propagate;
+                return;
             }
             effectiveIsPlayer1 = true;
         }
@@ -148,7 +117,6 @@ struct HeldInputTracker {
         }
 
         pl->handleButton(true, static_cast<int>(button), effectiveIsPlayer1);
-        return ListenerResult::Stop;
     }
 
     void releaseAll(PlayLayer* pl = nullptr) {
@@ -165,135 +133,101 @@ struct HeldInputTracker {
 
 HeldInputTracker g_inputs;
 
-void registerPlayerKeybind(std::string const& settingID, PlayerButton button, bool isPlayer1) {
-    listenForKeybindSettingPresses(
-        settingID,
-        [button, isPlayer1](Keybind const& keybind, bool down, bool repeat, double /*timestamp*/) {
-            return g_inputs.handlePlayerKeybind(button, isPlayer1, keybind, down, repeat);
-        }
-    );
-}
-
 } // namespace
 
-$on_game(Loaded) {
-    // Player 1 controls
-    registerPlayerKeybind("p1-jump",  PlayerButton::Jump,  true);
-    registerPlayerKeybind("p1-left",  PlayerButton::Left,  true);
-    registerPlayerKeybind("p1-right", PlayerButton::Right, true);
-
-    // Player 2 controls
-    registerPlayerKeybind("p2-jump",  PlayerButton::Jump,  false);
-    registerPlayerKeybind("p2-left",  PlayerButton::Left,  false);
-    registerPlayerKeybind("p2-right", PlayerButton::Right, false);
-
-    // Practice: Place Checkpoint
-    listenForKeybindSettingPresses(
-        "place-checkpoint",
-        [](Keybind const&, bool down, bool repeat, double) {
-            if (!isModEnabled() || !down || repeat) return ListenerResult::Propagate;
-            auto* pl = getActivePlayLayer();
-            if (!canProcessGameplayInput(pl) || !pl->m_isPracticeMode) {
-                return ListenerResult::Propagate;
-            }
-            pl->markCheckpoint();
-            return ListenerResult::Stop;
-        }
-    );
-
-    // Practice: Remove Checkpoint
-    listenForKeybindSettingPresses(
-        "remove-checkpoint",
-        [](Keybind const&, bool down, bool repeat, double) {
-            if (!isModEnabled() || !down || repeat) return ListenerResult::Propagate;
-            auto* pl = getActivePlayLayer();
-            if (!canProcessGameplayInput(pl) || !pl->m_isPracticeMode) {
-                return ListenerResult::Propagate;
-            }
-            pl->removeCheckpoint(false);
-            return ListenerResult::Stop;
-        }
-    );
-
-    // Practice: Toggle Practice Mode
-    listenForKeybindSettingPresses(
-        "toggle-practice",
-        [](Keybind const&, bool down, bool repeat, double) {
-            if (!isModEnabled() || !down || repeat) return ListenerResult::Propagate;
-            if (auto* pauseLayer = getActivePauseLayer()) {
-                pauseLayer->onPracticeMode(nullptr);
-                return ListenerResult::Stop;
-            }
-            auto* pl = getActivePlayLayer();
-            if (!canProcessGameplayInput(pl)) {
-                return ListenerResult::Propagate;
-            }
-            pl->togglePracticeMode(!pl->m_isPracticeMode);
-            return ListenerResult::Stop;
-        }
-    );
-
-    // Restart Level
-    listenForKeybindSettingPresses(
-        "restart",
-        [](Keybind const&, bool down, bool repeat, double) {
-            if (!isModEnabled() || !down || repeat) return ListenerResult::Propagate;
-            if (auto* pauseLayer = getActivePauseLayer()) {
-                g_inputs.releaseAll();
-                pauseLayer->onRestart(nullptr);
-                return ListenerResult::Stop;
-            }
-            auto* pl = getActivePlayLayer();
-            if (!pl || pl->m_isPaused || hasModalOverlay(CCScene::get())) {
-                return ListenerResult::Propagate;
-            }
-            g_inputs.releaseAll(pl);
-            pl->resetLevel();
-            return ListenerResult::Stop;
-        }
-    );
-
-    // Full Restart Level
-    listenForKeybindSettingPresses(
-        "full-restart",
-        [](Keybind const&, bool down, bool repeat, double) {
-            if (!isModEnabled() || !down || repeat) return ListenerResult::Propagate;
-            if (auto* pauseLayer = getActivePauseLayer()) {
-                g_inputs.releaseAll();
-                pauseLayer->onRestartFull(nullptr);
-                return ListenerResult::Stop;
-            }
-            auto* pl = getActivePlayLayer();
-            if (!pl || pl->m_isPaused || hasModalOverlay(CCScene::get())) {
-                return ListenerResult::Propagate;
-            }
-            g_inputs.releaseAll(pl);
-            pl->fullReset();
-            return ListenerResult::Stop;
-        }
-    );
-
-    // Pause / Resume
-    listenForKeybindSettingPresses(
-        "pause",
-        [](Keybind const&, bool down, bool repeat, double) {
-            if (!isModEnabled() || !down || repeat) return ListenerResult::Propagate;
-            if (auto* pauseLayer = getActivePauseLayer()) {
-                pauseLayer->onResume(nullptr);
-                return ListenerResult::Stop;
-            }
-            auto* pl = getActivePlayLayer();
-            if (!canProcessGameplayInput(pl)) {
-                return ListenerResult::Propagate;
-            }
-            g_inputs.releaseAll(pl);
-            pl->pauseGame(false);
-            return ListenerResult::Stop;
-        }
-    );
-}
-
 class $modify(KeybindPlayLayer, PlayLayer) {
+    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) {
+            return false;
+        }
+
+        g_inputs.releaseAll();
+
+        auto bindPlayerAction = [this](std::string const& settingID, PlayerButton button, bool isPlayer1) {
+            this->addEventListener(
+                KeybindSettingPressedEventV3(Mod::get(), settingID),
+                [this, button, isPlayer1](Keybind const& keybind, bool down, bool repeat, double /*timestamp*/) {
+                    g_inputs.handlePlayerKeybind(this, button, isPlayer1, keybind, down, repeat);
+                }
+            );
+        };
+
+        // Player 1 controls
+        bindPlayerAction("p1-jump",  PlayerButton::Jump,  true);
+        bindPlayerAction("p1-left",  PlayerButton::Left,  true);
+        bindPlayerAction("p1-right", PlayerButton::Right, true);
+
+        // Player 2 controls
+        bindPlayerAction("p2-jump",  PlayerButton::Jump,  false);
+        bindPlayerAction("p2-left",  PlayerButton::Left,  false);
+        bindPlayerAction("p2-right", PlayerButton::Right, false);
+
+        // Practice: Place Checkpoint
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "place-checkpoint"),
+            [this](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !canProcessGameplayInput(this) || !this->m_isPracticeMode) return;
+                this->markCheckpoint();
+            }
+        );
+
+        // Practice: Remove Checkpoint
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "remove-checkpoint"),
+            [this](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !canProcessGameplayInput(this) || !this->m_isPracticeMode) return;
+                this->removeCheckpoint(false);
+            }
+        );
+
+        // Practice: Toggle Practice Mode (while unpaused)
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "toggle-practice"),
+            [this](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !canProcessGameplayInput(this)) return ListenerResult::Propagate;
+                this->togglePracticeMode(!this->m_isPracticeMode);
+                return ListenerResult::Stop;
+            }
+        );
+
+        // Restart Level (while unpaused)
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "restart"),
+            [this](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !isModEnabled() || !isTopSceneFor(this)) return ListenerResult::Propagate;
+                if (this->m_isPaused || hasVisibleModalOverlay(CCScene::get())) return ListenerResult::Propagate;
+                g_inputs.releaseAll(this);
+                this->resetLevel();
+                return ListenerResult::Stop;
+            }
+        );
+
+        // Full Restart Level (while unpaused)
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "full-restart"),
+            [this](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !isModEnabled() || !isTopSceneFor(this)) return ListenerResult::Propagate;
+                if (this->m_isPaused || hasVisibleModalOverlay(CCScene::get())) return ListenerResult::Propagate;
+                g_inputs.releaseAll(this);
+                this->fullReset();
+                return ListenerResult::Stop;
+            }
+        );
+
+        // Pause Level (while unpaused)
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "pause"),
+            [this](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !canProcessGameplayInput(this)) return ListenerResult::Propagate;
+                g_inputs.releaseAll(this);
+                this->pauseGame(false);
+                return ListenerResult::Stop;
+            }
+        );
+
+        return true;
+    }
+
     void pauseGame(bool unfocused) {
         g_inputs.releaseAll();
         PlayLayer::pauseGame(unfocused);
@@ -322,14 +256,16 @@ class $modify(KeybindPlayLayer, PlayLayer) {
 
 class $modify(KeybindUILayer, UILayer) {
     void keyDown(cocos2d::enumKeyCodes key, double timestamp) {
-        if (shouldSuppressVanilla() && getActivePlayLayer()) {
+        auto* pl = PlayLayer::get();
+        if (shouldSuppressVanilla() && pl && isTopSceneFor(pl)) {
             return;
         }
         UILayer::keyDown(key, timestamp);
     }
 
     void keyBackClicked() {
-        if (shouldSuppressVanilla() && getActivePlayLayer() && hasCustomPauseBind()) {
+        auto* pl = PlayLayer::get();
+        if (shouldSuppressVanilla() && pl && isTopSceneFor(pl) && hasCustomPauseBind()) {
             return;
         }
         UILayer::keyBackClicked();
@@ -337,15 +273,63 @@ class $modify(KeybindUILayer, UILayer) {
 };
 
 class $modify(KeybindPauseLayer, PauseLayer) {
+    void customSetup() {
+        PauseLayer::customSetup();
+
+        auto canProcessPauseInput = [this]() {
+            if (!isModEnabled()) return false;
+            if (!isTopSceneFor(this)) return false;
+            return !hasVisibleModalOverlay(CCScene::get(), this);
+        };
+
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "pause"),
+            [this, canProcessPauseInput](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !canProcessPauseInput()) return ListenerResult::Propagate;
+                this->onResume(nullptr);
+                return ListenerResult::Stop;
+            }
+        );
+
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "restart"),
+            [this, canProcessPauseInput](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !canProcessPauseInput()) return ListenerResult::Propagate;
+                g_inputs.releaseAll();
+                this->onRestart(nullptr);
+                return ListenerResult::Stop;
+            }
+        );
+
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "full-restart"),
+            [this, canProcessPauseInput](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !canProcessPauseInput()) return ListenerResult::Propagate;
+                g_inputs.releaseAll();
+                this->onRestartFull(nullptr);
+                return ListenerResult::Stop;
+            }
+        );
+
+        this->addEventListener(
+            KeybindSettingPressedEventV3(Mod::get(), "toggle-practice"),
+            [this, canProcessPauseInput](Keybind const&, bool down, bool repeat, double) {
+                if (!down || repeat || !canProcessPauseInput()) return ListenerResult::Propagate;
+                this->onPracticeMode(nullptr);
+                return ListenerResult::Stop;
+            }
+        );
+    }
+
     void keyDown(cocos2d::enumKeyCodes key, double timestamp) {
-        if (shouldSuppressVanilla() && getActivePauseLayer() == this) {
+        if (shouldSuppressVanilla() && isTopSceneFor(this) && !hasVisibleModalOverlay(CCScene::get(), this)) {
             return;
         }
         PauseLayer::keyDown(key, timestamp);
     }
 
     void keyBackClicked() {
-        if (shouldSuppressVanilla() && getActivePauseLayer() == this && hasCustomPauseBind()) {
+        if (shouldSuppressVanilla() && isTopSceneFor(this) && !hasVisibleModalOverlay(CCScene::get(), this) && hasCustomPauseBind()) {
             return;
         }
         PauseLayer::keyBackClicked();
