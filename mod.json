@@ -1,0 +1,132 @@
+{
+    "$schema": "https://raw.githubusercontent.com/geode-sdk/geode/main/mod.schema.json",
+    "geode": "6.1.0",
+    "gd": {
+        "win": "2.2091"
+    },
+    "id": "custom.gameplay-keybinds",
+    "name": "Gameplay Keybinds",
+    "version": "v1.0.0",
+    "developer": "Custom",
+    "description": "Customize gameplay keybinds for Geometry Dash on Geode v6.",
+    "settings": {
+        "general-title": {
+            "type": "title",
+            "name": "General"
+        },
+        "enabled": {
+            "type": "bool",
+            "name": "Enable Custom Keybinds",
+            "description": "Master toggle for custom gameplay keybinds.",
+            "default": true
+        },
+        "disable-vanilla-keybinds": {
+            "type": "bool",
+            "name": "Disable Vanilla Gameplay Keybinds",
+            "description": "Suppresses Geometry Dash's built-in gameplay keyboard controls so only the bindings configured below trigger.",
+            "default": true
+        },
+        "p2-controls-p1-in-1p": {
+            "type": "bool",
+            "name": "P2 Keys Control P1 in 1-Player Mode",
+            "description": "Allows Player 2 keybinds (e.g. Arrow keys) to also control Player 1 in standard 1-player levels, matching vanilla behavior.",
+            "default": true
+        },
+        "p1-title": {
+            "type": "title",
+            "name": "Player 1 Controls"
+        },
+        "p1-jump": {
+            "type": "keybind",
+            "name": "Player 1 Jump",
+            "description": "Jump / hold action for Player 1.",
+            "category": "gameplay",
+            "default": ["Space", "W"]
+        },
+        "p1-left": {
+            "type": "keybind",
+            "name": "Player 1 Move Left",
+            "description": "Move left in platformer mode for Player 1.",
+            "category": "gameplay",
+            "default": ["A"]
+        },
+        "p1-right": {
+            "type": "keybind",
+            "name": "Player 1 Move Right",
+            "description": "Move right in platformer mode for Player 1.",
+            "category": "gameplay",
+            "default": ["D"]
+        },
+        "p2-title": {
+            "type": "title",
+            "name": "Player 2 Controls"
+        },
+        "p2-jump": {
+            "type": "keybind",
+            "name": "Player 2 Jump",
+            "description": "Jump / hold action for Player 2 (also controls Player 1 in 1-player mode if enabled above).",
+            "category": "gameplay",
+            "default": ["Up"]
+        },
+        "p2-left": {
+            "type": "keybind",
+            "name": "Player 2 Move Left",
+            "description": "Move left in platformer mode for Player 2.",
+            "category": "gameplay",
+            "default": ["Left"]
+        },
+        "p2-right": {
+            "type": "keybind",
+            "name": "Player 2 Move Right",
+            "description": "Move right in platformer mode for Player 2.",
+            "category": "gameplay",
+            "default": ["Right"]
+        },
+        "practice-title": {
+            "type": "title",
+            "name": "Practice & Level Controls"
+        },
+        "place-checkpoint": {
+            "type": "keybind",
+            "name": "Place Checkpoint",
+            "description": "Place a checkpoint while in Practice Mode.",
+            "category": "gameplay",
+            "default": ["Z"]
+        },
+        "remove-checkpoint": {
+            "type": "keybind",
+            "name": "Remove Checkpoint",
+            "description": "Remove the most recent checkpoint while in Practice Mode.",
+            "category": "gameplay",
+            "default": ["X"]
+        },
+        "toggle-practice": {
+            "type": "keybind",
+            "name": "Toggle Practice Mode",
+            "description": "Toggle Practice Mode while playing or on the pause menu.",
+            "category": "gameplay",
+            "default": ["P"]
+        },
+        "restart": {
+            "type": "keybind",
+            "name": "Restart Level",
+            "description": "Restart the current attempt (from the last checkpoint in Practice Mode).",
+            "category": "gameplay",
+            "default": ["R"]
+        },
+        "full-restart": {
+            "type": "keybind",
+            "name": "Full Restart Level",
+            "description": "Restart the level from 0% (clears practice checkpoints).",
+            "category": "gameplay",
+            "default": ["Ctrl+R"]
+        },
+        "pause": {
+            "type": "keybind",
+            "name": "Pause / Resume",
+            "description": "Pause the level during gameplay or resume from the pause menu.",
+            "category": "gameplay",
+            "default": ["Escape"]
+        }
+    }
+}
